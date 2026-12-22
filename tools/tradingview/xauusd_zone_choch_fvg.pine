@@ -309,7 +309,7 @@ row(table t, int r, string k, string v, color c) =>
     t.cell(0, r, k, text_color = color.white, text_size = size.small, text_halign = text.align_left)
     t.cell(1, r, v, text_color = c, text_size = size.small, text_halign = text.align_right)
 
-if showStats and barstate.islast
+if showStats and (barstate.islast or barstate.islastconfirmedhistory)
     int w = strategy.wintrades
     int l = strategy.losstrades
     float gp = strategy.grossprofit
