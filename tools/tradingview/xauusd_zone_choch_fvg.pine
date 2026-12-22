@@ -1,0 +1,314 @@
+//@version=6
+// เพื่อการศึกษาเท่านั้น: backtest + alert บน TradingView ไม่ส่งออเดอร์จริง ยังไม่พิสูจน์ว่าทำกำไรได้
+// ต้นทุนใน Properties: commission 0.16 USD/contract/ข้าง = (spread 0.25 × 100 oz + $7/lot) ÷ 2 ÷ 100 oz
+//   ถ้าเปลี่ยน Spread / Commission / Contract size ใน input ต้องแก้ค่านี้ใน Properties ให้ตรงด้วย
+// Margin 1% = leverage 1:100
+strategy("XAUUSD · H1 Zone → M5 CHoCH → FVG Retest (study)", shorttitle = "XAU Zone CHoCH", overlay = true,
+     initial_capital = 1000, currency = currency.USD, pyramiding = 0,
+     default_qty_type = strategy.fixed, default_qty_value = 1,
+     commission_type = strategy.commission.cash_per_contract, commission_value = 0.16,
+     slippage = 0, margin_long = 1, margin_short = 1,
+     calc_on_every_tick = false, process_orders_on_close = false,
+     max_boxes_count = 500, max_lines_count = 500, max_labels_count = 500)
+
+grpR = "ความเสี่ยง"
+riskPct  = input.float(1.0, "Risk % ต่อไม้", minval = 0.1, maxval = 5, step = 0.1, group = grpR)
+rr       = input.float(2.0, "TP = RR × ระยะ SL", minval = 0.5, step = 0.1, group = grpR)
+dailyCap = input.float(3.0, "เพดานขาดทุนต่อวัน (% equity ต้นวัน)", minval = 0.5, step = 0.5, group = grpR)
+contract = input.float(100, "Contract size (oz ต่อ 1 lot)", minval = 1, group = grpR)
+lotStep  = input.float(0.01, "Lot step", minval = 0.01, group = grpR)
+minLot   = input.float(0.01, "Lot ขั้นต่ำ", minval = 0.01, group = grpR)
+maxLot   = input.float(50, "Lot สูงสุด", minval = 0.01, group = grpR)
+spread   = input.float(0.25, "Spread (USD)", minval = 0, step = 0.01, group = grpR)
+commLot  = input.float(7.0, "Commission ต่อ lot ไป-กลับ (USD)", minval = 0, group = grpR)
+slExtra  = input.float(0.10, "SL buffer = spread + (USD)", minval = 0, step = 0.01, group = grpR)
+
+grpZ = "โซน H1"
+minImp   = input.int(2, "แท่งพุ่งสีเดียวกันติดกันขั้นต่ำ", minval = 1, group = grpZ)
+bodyPct  = input.float(0.5, "เนื้อเทียนแต่ละแท่ง ≥ สัดส่วนของแท่ง", minval = 0.1, maxval = 1, step = 0.05, group = grpZ)
+atrMult  = input.float(1.5, "เนื้อรวม ≥ ATR(14) ×", minval = 0.5, step = 0.1, group = grpZ)
+maxAgeH1 = input.int(120, "อายุโซนสูงสุด (แท่ง H1)", minval = 10, group = grpZ)
+maxZones = input.int(3, "จำนวนโซนต่อฝั่ง", minval = 1, maxval = 10, group = grpZ)
+
+grpS = "โครงสร้าง"
+pivH4      = input.int(3, "Swing H4: pivot ซ้าย/ขวา", minval = 1, group = grpS)
+pivM5      = input.int(3, "Swing M5: pivot ซ้าย/ขวา", minval = 1, group = grpS)
+chochWait  = input.int(36, "รอ CHoCH หลังแตะโซน (แท่ง M5)", minval = 1, group = grpS)
+retestWait = input.int(24, "รอ retest FVG หลัง CHoCH (แท่ง M5)", minval = 1, group = grpS)
+showStats  = input.bool(true, "แสดงตารางสถิติ")
+
+if timeframe.period != "5"
+    runtime.error("ใช้กับกราฟ M5 เท่านั้น")
+
+// Swing ต้องสูง/ต่ำกว่าแท่งซ้ายขวาทุกแท่งแบบเข้ม (เท่ากันไม่นับ) ให้ตรงกับเวอร์ชัน MT4/MT5
+pivotHigh(int L) =>
+    float v = high[L]
+    bool ok = bar_index >= 2 * L
+    if ok
+        for k = 0 to 2 * L
+            if k != L and high[k] >= v
+                ok := false
+                break
+    ok ? v : na
+
+pivotLow(int L) =>
+    float v = low[L]
+    bool ok = bar_index >= 2 * L
+    if ok
+        for k = 0 to 2 * L
+            if k != L and low[k] <= v
+                ok := false
+                break
+    ok ? v : na
+
+// ---------- HTF (ทุกค่าเป็นของแท่งที่ปิดแล้ว: x[1] + lookahead_on) ----------
+f_h4Trend() =>
+    float ph = pivotHigh(pivH4)
+    float pl = pivotLow(pivH4)
+    var float sh = na
+    var float sl = na
+    var int tr = 0
+    if not na(ph)
+        sh := ph
+    if not na(pl)
+        sl := pl
+    if not na(sh) and close > sh
+        tr := 1
+    else if not na(sl) and close < sl
+        tr := -1
+    tr[1]
+
+f_h1Zones() =>
+    float rng  = high - low
+    float body = math.abs(close - open)
+    bool strong = rng > 0 and body >= bodyPct * rng
+    bool sBull = strong and close > open
+    bool sBear = strong and close < open
+    float atr = ta.atr(14)
+    var int nU = 0
+    var float sU = 0.0
+    var bool doneU = false
+    var int nD = 0
+    var float sD = 0.0
+    var bool doneD = false
+    if sBull
+        nU += 1
+        sU += body
+    else
+        nU := 0
+        sU := 0.0
+        doneU := false
+    if sBear
+        nD += 1
+        sD += body
+    else
+        nD := 0
+        sD := 0.0
+        doneD := false
+    bool newDem = sBull and nU >= minImp and sU >= atrMult * atr and not doneU
+    bool newSup = sBear and nD >= minImp and sD >= atrMult * atr and not doneD
+    if newDem
+        doneU := true
+    if newSup
+        doneD := true
+    float dTop = newDem ? high[nU] : na
+    float dBot = newDem ? low[nU] : na
+    int   dT   = newDem ? time[nU] : na
+    float sTop = newSup ? high[nD] : na
+    float sBot = newSup ? low[nD] : na
+    int   sT   = newSup ? time[nD] : na
+    [dTop[1], dBot[1], dT[1], sTop[1], sBot[1], sT[1], close[1]]
+
+int h4Trend = request.security(syminfo.tickerid, "240", f_h4Trend(), lookahead = barmerge.lookahead_on)
+[dTop, dBot, dT, sTop, sBot, sT, h1Close] = request.security(syminfo.tickerid, "60", f_h1Zones(), lookahead = barmerge.lookahead_on)
+bool newH1 = timeframe.change("60")
+var int h1Count = 0
+if newH1
+    h1Count += 1
+
+// ---------- โซน ----------
+type Zone
+    float top
+    float bot
+    int   born
+    box   bx
+
+var array<Zone> demZones = array.new<Zone>()
+var array<Zone> supZones = array.new<Zone>()
+
+retire(Zone z) =>
+    box.set_right(z.bx, time)
+    box.set_bgcolor(z.bx, color.new(color.gray, 88))
+    box.set_border_color(z.bx, color.new(color.gray, 60))
+
+addZone(array<Zone> zs, float top, float bot, int t, bool isDem, int born) =>
+    color c = isDem ? color.teal : color.red
+    box b = box.new(t, top, time, bot, xloc = xloc.bar_time, bgcolor = color.new(c, 82), border_color = color.new(c, 40),
+         text = isDem ? "Demand H1" : "Supply H1", text_size = size.tiny, text_color = color.gray,
+         text_halign = text.align.left, text_valign = text.align.top)
+    zs.unshift(Zone.new(top, bot, born, b))
+    if zs.size() > maxZones
+        retire(zs.pop())
+
+cleanup(array<Zone> zs, bool isDem, bool h1Closed, float h1c, int h1n) =>
+    if zs.size() > 0
+        for i = zs.size() - 1 to 0
+            Zone z = zs.get(i)
+            bool broken = h1Closed and not na(h1c) and (isDem ? h1c < z.bot : h1c > z.top)
+            if broken or h1n - z.born > maxAgeH1
+                retire(z)
+                zs.remove(i)
+            else
+                box.set_right(z.bx, time)
+
+if newH1
+    if not na(dTop)
+        addZone(demZones, dTop, dBot, dT, true, h1Count)
+    if not na(sTop)
+        addZone(supZones, sTop, sBot, sT, false, h1Count)
+cleanup(demZones, true, newH1, h1Close, h1Count)
+cleanup(supZones, false, newH1, h1Close, h1Count)
+
+// ---------- เพดานขาดทุนต่อวัน (นับเฉพาะไม้ที่ปิดแล้ว, วันตามแท่ง D1 ของ symbol) ----------
+var float dayEq  = strategy.initial_capital
+var float dayNet = 0.0
+var bool  capNoted = false
+if timeframe.change("D")
+    dayEq    := strategy.equity
+    dayNet   := strategy.netprofit
+    capNoted := false
+bool capHit = strategy.netprofit - dayNet <= -dailyCap / 100 * dayEq
+if capHit and not capNoted
+    capNoted := true
+    label.new(bar_index, high, "หยุดวันนี้: ขาดทุนครบ " + str.tostring(dailyCap) + "%", style = label.style_label_down,
+         color = color.orange, textcolor = color.white, size = size.small)
+
+// ---------- โครงสร้าง M5 ----------
+float ph5 = pivotHigh(pivM5)
+float pl5 = pivotLow(pivM5)
+var float lastSH = na
+var float lastSL = na
+if not na(ph5)
+    lastSH := ph5
+if not na(pl5)
+    lastSL := pl5
+
+bool bullFvg = low > high[2]
+bool bearFvg = high < low[2]
+
+// ---------- Setup: แตะโซน → CHoCH → retest FVG ----------
+var int   st = 0          // 0 ว่าง · 1 แตะโซนแล้ว รอ CHoCH · 2 CHoCH แล้ว รอ retest FVG
+var int   dir = 0
+var Zone  zn = na
+var int   touchBar = na
+var int   stBar = na
+var float chochLvl = na
+var float fvgTop = na
+var float fvgBot = na
+var int   fvgBar = na
+
+bool canTrade = strategy.position_size == 0 and not capHit
+bool signal = false
+
+if st > 0 and h4Trend != dir
+    st := 0
+
+if st == 2
+    bool zoneFail = dir == 1 ? close < zn.bot : close > zn.top
+    if zoneFail or bar_index - stBar > retestWait
+        st := 0
+    else if not na(fvgTop) and bar_index > fvgBar
+        bool fvgFail = dir == 1 ? close < fvgBot : close > fvgTop
+        bool hit = dir == 1 ? low <= fvgTop and close >= fvgBot : high >= fvgBot and close <= fvgTop
+        if fvgFail
+            st := 0
+        else if hit
+            signal := true
+else if st == 1
+    bool zoneFail = dir == 1 ? close < zn.bot : close > zn.top
+    float ref = dir == 1 ? lastSH : lastSL
+    if zoneFail or bar_index - stBar > chochWait
+        st := 0
+    else if not na(ref) and (dir == 1 ? close > ref : close < ref)
+        st := 2
+        chochLvl := ref
+        stBar := bar_index
+        label.new(bar_index, ref, "CHoCH", style = dir == 1 ? label.style_label_up : label.style_label_down,
+             color = color.new(color.gray, 30), textcolor = color.white, size = size.tiny)
+else if canTrade and (h4Trend == 1 or h4Trend == -1)
+    array<Zone> zs = h4Trend == 1 ? demZones : supZones
+    if zs.size() > 0
+        for i = 0 to zs.size() - 1
+            Zone z = zs.get(i)
+            if low <= z.top and high >= z.bot
+                st := 1
+                dir := h4Trend
+                zn := z
+                touchBar := bar_index
+                stBar := bar_index
+                fvgTop := na
+                fvgBot := na
+                fvgBar := na
+                zs.remove(i)
+                retire(z)
+                break
+
+if st >= 1 and not signal and bar_index > touchBar
+    if dir == 1 and bullFvg
+        fvgTop := low
+        fvgBot := high[2]
+        fvgBar := bar_index
+    else if dir == -1 and bearFvg
+        fvgTop := low[2]
+        fvgBot := high
+        fvgBar := bar_index
+
+fmt(float x) => str.tostring(x, format.mintick)
+
+if signal and barstate.isconfirmed
+    st := 0
+    float entry = close
+    float sl = dir == 1 ? zn.bot - spread - slExtra : zn.top + spread + slExtra
+    float risk = math.abs(entry - sl)
+    float tp = entry + dir * rr * risk
+    float lossPerLot = (risk + spread) * contract + commLot
+    float lot = math.min(math.floor(strategy.equity * riskPct / 100 / lossPerLot / lotStep + 1e-9) * lotStep, maxLot)
+    string id = dir == 1 ? "BUY" : "SELL"
+    if not canTrade or lot < minLot
+        label.new(bar_index, dir == 1 ? low : high, id + " ข้าม: " + (canTrade ? "lot < ขั้นต่ำ" : "ติดเพดานวัน/มีไม้ค้าง"),
+             style = dir == 1 ? label.style_label_up : label.style_label_down, color = color.gray, textcolor = color.white, size = size.small)
+    else
+        strategy.entry(id, dir == 1 ? strategy.long : strategy.short, qty = lot * contract / syminfo.pointvalue)
+        strategy.exit(id + " exit", id, stop = sl, limit = tp)
+        string why = id + " · lot " + str.tostring(lot, "#.##") +
+             "\nH4 " + (dir == 1 ? "ขาขึ้น" : "ขาลง") + " · " + (dir == 1 ? "Demand" : "Supply") + " H1 " + fmt(zn.bot) + "–" + fmt(zn.top) +
+             "\nCHoCH " + fmt(chochLvl) + " → retest FVG " + fmt(fvgBot) + "–" + fmt(fvgTop) +
+             "\nEntry≈" + fmt(entry) + " SL " + fmt(sl) + " TP " + fmt(tp) + " (RR " + str.tostring(rr) + ")"
+        label.new(bar_index, dir == 1 ? low : high, why, style = dir == 1 ? label.style_label_up : label.style_label_down,
+             color = dir == 1 ? color.teal : color.red, textcolor = color.white, size = size.small, textalign = text.align.left)
+        line.new(bar_index, entry, bar_index + 24, entry, color = color.blue, width = 2)
+        line.new(bar_index, sl, bar_index + 24, sl, color = color.red, style = line.style_dashed)
+        line.new(bar_index, tp, bar_index + 24, tp, color = color.green, style = line.style_dashed)
+        alert(syminfo.ticker + " " + why, alert.freq_once_per_bar_close)
+
+// ---------- สถิติ ----------
+var table tb = table.new(position.top_right, 2, 10, bgcolor = color.new(color.black, 20), border_width = 1)
+row(table t, int r, string k, string v, color c) =>
+    t.cell(0, r, k, text_color = color.white, text_size = size.small, text_halign = text.align.left)
+    t.cell(1, r, v, text_color = c, text_size = size.small, text_halign = text.align.right)
+
+if showStats and barstate.islast
+    int w = strategy.wintrades
+    int l = strategy.losstrades
+    float gp = strategy.grossprofit
+    float gl = strategy.grossloss
+    row(tb, 0, "H4 trend", h4Trend == 1 ? "ขาขึ้น" : h4Trend == -1 ? "ขาลง" : "ไม่ชัด", color.white)
+    row(tb, 1, "ไม้ปิดแล้ว", str.tostring(strategy.closedtrades), color.white)
+    row(tb, 2, "Win rate", w + l > 0 ? str.tostring(100.0 * w / (w + l), "#.#") + "%" : "-", color.white)
+    row(tb, 3, "Profit factor", gl > 0 ? str.tostring(gp / gl, "#.##") : "-", color.white)
+    row(tb, 4, "Max drawdown", str.tostring(strategy.max_drawdown, "#.##") + " (" + str.tostring(strategy.max_drawdown_percent, "#.#") + "%)", color.orange)
+    row(tb, 5, "Net profit", str.tostring(strategy.netprofit, "#.##"), strategy.netprofit >= 0 ? color.lime : color.red)
+    row(tb, 6, "ไม้ได้: จำนวน / รวม / เฉลี่ย", str.tostring(w) + " / " + str.tostring(gp, "#.##") + " / " + (w > 0 ? str.tostring(gp / w, "#.##") : "-"), color.lime)
+    row(tb, 7, "ไม้เสีย: จำนวน / รวม / เฉลี่ย", str.tostring(l) + " / -" + str.tostring(gl, "#.##") + " / " + (l > 0 ? "-" + str.tostring(gl / l, "#.##") : "-"), color.red)
+    row(tb, 8, "วันนี้ (ไม้ปิดแล้ว)", str.tostring(strategy.netprofit - dayNet, "#.##") + (capHit ? " · หยุด" : ""), capHit ? color.orange : color.white)
+    row(tb, 9, "Setup", st == 0 ? "ว่าง" : st == 1 ? "แตะโซน รอ CHoCH" : "รอ retest FVG", color.white)
