@@ -3,7 +3,7 @@
 // ต้นทุนใน Properties: commission 0.16 USD/contract/ข้าง = (spread 0.25 × 100 oz + $7/lot) ÷ 2 ÷ 100 oz
 //   ถ้าเปลี่ยน Spread / Commission / Contract size ใน input ต้องแก้ค่านี้ใน Properties ให้ตรงด้วย
 // Margin 1% = leverage 1:100
-strategy("XAUUSD · H1 Zone → M5 CHoCH → FVG Retest (study)", shorttitle = "XAU Zone CHoCH", overlay = true,
+strategy("XAUUSD · Zone → CHoCH → FVG Retest (auto TF, study)", shorttitle = "XAU Zone CHoCH", overlay = true,
      initial_capital = 1000, currency = currency.USD, pyramiding = 0,
      default_qty_type = strategy.fixed, default_qty_value = 1,
      commission_type = strategy.commission.cash_per_contract, commission_value = 0.16,
@@ -24,22 +24,27 @@ spread   = input.float(0.25, "Spread (USD)", minval = 0, step = 0.01, group = gr
 commLot  = input.float(7.0, "Commission ต่อ lot ไป-กลับ (USD)", minval = 0, group = grpR)
 slExtra  = input.float(0.10, "SL buffer = spread + (USD)", minval = 0, step = 0.01, group = grpR)
 
-grpZ = "โซน H1"
+grpZ = "โซน (TF ใหญ่กว่ากราฟ อัตโนมัติ)"
 minImp   = input.int(2, "แท่งพุ่งสีเดียวกันติดกันขั้นต่ำ", minval = 1, group = grpZ)
 bodyPct  = input.float(0.5, "เนื้อเทียนแต่ละแท่ง ≥ สัดส่วนของแท่ง", minval = 0.1, maxval = 1, step = 0.05, group = grpZ)
 atrMult  = input.float(1.5, "เนื้อรวม ≥ ATR(14) ×", minval = 0.5, step = 0.1, group = grpZ)
-maxAgeH1 = input.int(120, "อายุโซนสูงสุด (แท่ง H1)", minval = 10, group = grpZ)
+maxAgeH1 = input.int(120, "อายุโซนสูงสุด (แท่ง TF โซน)", minval = 10, group = grpZ)
 maxZones = input.int(3, "จำนวนโซนต่อฝั่ง", minval = 1, maxval = 10, group = grpZ)
 
 grpS = "โครงสร้าง"
-pivH4      = input.int(3, "Swing H4: pivot ซ้าย/ขวา", minval = 1, group = grpS)
-pivM5      = input.int(3, "Swing M5: pivot ซ้าย/ขวา", minval = 1, group = grpS)
-chochWait  = input.int(36, "รอ CHoCH หลังแตะโซน (แท่ง M5)", minval = 1, group = grpS)
-retestWait = input.int(24, "รอ retest FVG หลัง CHoCH (แท่ง M5)", minval = 1, group = grpS)
+pivH4      = input.int(3, "Swing TF เทรนด์: pivot ซ้าย/ขวา", minval = 1, group = grpS)
+pivM5      = input.int(3, "Swing TF กราฟ: pivot ซ้าย/ขวา", minval = 1, group = grpS)
+chochWait  = input.int(36, "รอ CHoCH หลังแตะโซน (แท่ง TF กราฟ)", minval = 1, group = grpS)
+retestWait = input.int(24, "รอ retest FVG หลัง CHoCH (แท่ง TF กราฟ)", minval = 1, group = grpS)
 showStats  = input.bool(true, "แสดงตารางสถิติ")
 
-if timeframe.period != "5"
-    runtime.error("ใช้กับกราฟ M5 เท่านั้น")
+// TF โซน / เทรนด์ เลือกอัตโนมัติตาม TF กราฟ: M1 → M15/H1 · M5 → H1/H4 · M15–M30 → H4/D · H1–H4 → D/W · D → W/M
+int    chartSec = timeframe.in_seconds()
+string zoneTF   = chartSec <= 60 ? "15" : chartSec <= 300 ? "60" : chartSec <= 1800 ? "240" : chartSec <= 14400 ? "D" : chartSec <= 86400 ? "W" : "M"
+string trendTF  = chartSec <= 60 ? "60" : chartSec <= 300 ? "240" : chartSec <= 1800 ? "D" : chartSec <= 14400 ? "W" : chartSec <= 86400 ? "M" : "12M"
+tfName(string tf) =>
+    int s = timeframe.in_seconds(tf)
+    s >= 86400 ? tf : s >= 3600 ? "H" + str.tostring(s / 3600) : "M" + str.tostring(s / 60)
 
 // Swing ต้องสูง/ต่ำกว่าแท่งซ้ายขวาทุกแท่งแบบเข้ม (เท่ากันไม่นับ) ให้ตรงกับเวอร์ชัน MT4/MT5
 pivotHigh(int L) =>
@@ -120,9 +125,9 @@ f_h1Zones() =>
     int   sT   = newSup ? time[nD] : na
     [dTop[1], dBot[1], dT[1], sTop[1], sBot[1], sT[1], close[1]]
 
-int h4Trend = request.security(syminfo.tickerid, "240", f_h4Trend(), lookahead = barmerge.lookahead_on)
-[dTop, dBot, dT, sTop, sBot, sT, h1Close] = request.security(syminfo.tickerid, "60", f_h1Zones(), lookahead = barmerge.lookahead_on)
-bool newH1 = timeframe.change("60")
+int h4Trend = request.security(syminfo.tickerid, trendTF, f_h4Trend(), lookahead = barmerge.lookahead_on)
+[dTop, dBot, dT, sTop, sBot, sT, h1Close] = request.security(syminfo.tickerid, zoneTF, f_h1Zones(), lookahead = barmerge.lookahead_on)
+bool newH1 = timeframe.change(zoneTF)
 var int h1Count = 0
 if newH1
     h1Count += 1
@@ -145,7 +150,7 @@ retire(Zone z) =>
 addZone(array<Zone> zs, float top, float bot, int t, bool isDem, int born) =>
     color c = isDem ? color.teal : color.red
     box b = box.new(t, top, time, bot, xloc = xloc.bar_time, bgcolor = color.new(c, 82), border_color = color.new(c, 40),
-         text = isDem ? "Demand H1" : "Supply H1", text_size = size.tiny, text_color = color.gray,
+         text = (isDem ? "Demand " : "Supply ") + tfName(zoneTF), text_size = size.tiny, text_color = color.gray,
          text_halign = text.align_left, text_valign = text.align_top)
     zs.unshift(Zone.new(top, bot, born, b))
     if zs.size() > maxZones
@@ -280,7 +285,7 @@ if signal and barstate.isconfirmed
         strategy.entry(id, dir == 1 ? strategy.long : strategy.short, qty = lot * contract / syminfo.pointvalue)
         strategy.exit(id + " exit", id, stop = sl, limit = tp)
     string why = id + (skip ? " (ไม่เข้า backtest: " + (canTrade ? "lot < ขั้นต่ำ" : "ติดเพดานวัน/มีไม้ค้าง") + ")" : " · lot " + str.tostring(lot, "#.##")) +
-         "\nH4 " + (dir == 1 ? "ขาขึ้น" : "ขาลง") + " · " + (dir == 1 ? "Demand" : "Supply") + " H1 " + fmt(zn.bot) + "–" + fmt(zn.top) +
+         "\n" + tfName(trendTF) + " " + (dir == 1 ? "ขาขึ้น" : "ขาลง") + " · " + (dir == 1 ? "Demand " : "Supply ") + tfName(zoneTF) + " " + fmt(zn.bot) + "–" + fmt(zn.top) +
          "\nCHoCH " + fmt(chochLvl) + " → retest FVG " + fmt(fvgBot) + "–" + fmt(fvgTop) +
          "\nEntry≈" + fmt(entry) + " SL " + fmt(sl) + " TP " + fmt(tp) + " (RR " + str.tostring(rr) + ")" +
          (skip ? "" : "\nเสี่ยง ≈$" + str.tostring(lot * lossPerLot, "#.##") + " · เป้า ≈$" + str.tostring(lot * (rr * risk - spread) * contract - lot * commLot, "#.##"))
@@ -308,7 +313,7 @@ if showStats and barstate.islast
     int l = strategy.losstrades
     float gp = strategy.grossprofit
     float gl = strategy.grossloss
-    row(tb, 0, "H4 trend", h4Trend == 1 ? "ขาขึ้น" : h4Trend == -1 ? "ขาลง" : "ไม่ชัด", color.white)
+    row(tb, 0, tfName(trendTF) + " trend · โซน " + tfName(zoneTF), h4Trend == 1 ? "ขาขึ้น" : h4Trend == -1 ? "ขาลง" : "ไม่ชัด", color.white)
     row(tb, 1, "ไม้ปิดแล้ว", str.tostring(strategy.closedtrades), color.white)
     row(tb, 2, "Win rate", w + l > 0 ? str.tostring(100.0 * w / (w + l), "#.#") + "%" : "-", color.white)
     row(tb, 3, "Profit factor", gl > 0 ? str.tostring(gp / gl, "#.##") : "-", color.white)
