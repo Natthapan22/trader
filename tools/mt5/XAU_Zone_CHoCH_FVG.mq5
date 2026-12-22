@@ -465,6 +465,7 @@ bool ProcessBar(int i, const datetime &time[], const double &open[], const doubl
       double lot = MathMin(MathFloor(g_eq * g_risk / 100.0 / lossPerLot / g_step + 1e-9) * g_step, InpMaxLot);
       string id = buy ? "BUY" : "SELL";
       bool skip = !canTrade || lot < g_min - 1e-9;
+      double showLot = MathMax(lot, g_min);
       if(!skip)
         {
          g_pend = true; g_pendDir = g_dir; g_pendSL = sl; g_pendTP = tp; g_pendLot = lot;
@@ -472,12 +473,10 @@ bool ProcessBar(int i, const datetime &time[], const double &open[], const doubl
       string why = StringFormat("%s %s %s | %s %s | %s " + TfName(g_zTF) + " %s-%s | CHoCH %s | FVG retest %s-%s | entry~%s SL %s TP %s RR %.1f | ",
                                 id, _Symbol, TfName((ENUM_TIMEFRAMES)Period()), TfName(g_tTF), buy ? "up" : "down", buy ? "Demand" : "Supply", Fmt(g_zn.bot), Fmt(g_zn.top),
                                 Fmt(g_chochLvl), Fmt(g_fvgBot), Fmt(g_fvgTop), Fmt(entry), Fmt(sl), Fmt(tp), InpRR) +
-                   (skip ? "not simulated: " + (canTrade ? "lot < min" : "daily cap / open trade")
-                         : StringFormat("lot %.2f risk ~$%.2f target ~$%.2f", lot, lot * lossPerLot, lot * ((InpRR * risk - InpSpread) * g_contract - InpCommLot)));
+                   StringFormat("lot %.2f risk ~$%.2f target ~$%.2f", showLot, showLot * lossPerLot, showLot * ((InpRR * risk - InpSpread) * g_contract - InpCommLot));
       datetime t2 = t + 24 * PeriodSeconds();
       DrawArrow(t, entry, buy);
-      DrawText(t, buy ? low[i] : high[i], skip ? StringFormat("%s (skip) SL %s TP %s", id, Fmt(sl), Fmt(tp))
-                                               : StringFormat("%s %.2f SL %s TP %s", id, lot, Fmt(sl), Fmt(tp)), buy ? clrDeepSkyBlue : clrTomato, buy, why);
+      DrawText(t, buy ? low[i] : high[i], StringFormat("%s %.2f SL %s TP %s", id, showLot, Fmt(sl), Fmt(tp)), buy ? clrDeepSkyBlue : clrTomato, buy, why);
       DrawLine(t, t2, entry, clrDodgerBlue, STYLE_SOLID);
       DrawLine(t, t2, sl, clrRed, STYLE_DASH);
       DrawLine(t, t2, tp, clrLimeGreen, STYLE_DASH);

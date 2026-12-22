@@ -284,11 +284,12 @@ if signal and barstate.isconfirmed
     if not skip
         strategy.entry(id, dir == 1 ? strategy.long : strategy.short, qty = lot * contract / syminfo.pointvalue)
         strategy.exit(id + " exit", id, stop = sl, limit = tp)
-    string why = id + (skip ? " (ไม่เข้า backtest: " + (canTrade ? "lot < ขั้นต่ำ" : "ติดเพดานวัน/มีไม้ค้าง") + ")" : " · lot " + str.tostring(lot, "#.##")) +
+    float showLot = math.max(lot, minLot)
+    string why = id + " · lot " + str.tostring(showLot, "#.##") +
          "\n" + tfName(trendTF) + " " + (dir == 1 ? "ขาขึ้น" : "ขาลง") + " · " + (dir == 1 ? "Demand " : "Supply ") + tfName(zoneTF) + " " + fmt(zn.bot) + "–" + fmt(zn.top) +
          "\nCHoCH " + fmt(chochLvl) + " → retest FVG " + fmt(fvgBot) + "–" + fmt(fvgTop) +
          "\nEntry≈" + fmt(entry) + " SL " + fmt(sl) + " TP " + fmt(tp) + " (RR " + str.tostring(rr) + ")" +
-         (skip ? "" : "\nเสี่ยง ≈$" + str.tostring(lot * lossPerLot, "#.##") + " · เป้า ≈$" + str.tostring(lot * (rr * risk - spread) * contract - lot * commLot, "#.##"))
+         "\nเสี่ยง ≈$" + str.tostring(showLot * lossPerLot, "#.##") + " · เป้า ≈$" + str.tostring(showLot * ((rr * risk - spread) * contract - commLot), "#.##")
     label.new(bar_index, dir == 1 ? low : high, why, style = dir == 1 ? label.style_label_up : label.style_label_down,
          color = dir == 1 ? color.teal : color.red, textcolor = color.white, size = size.small, textalign = text.align_left)
     line.new(bar_index, entry, bar_index + 24, entry, color = color.blue, width = 2)
