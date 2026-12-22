@@ -12,6 +12,7 @@ strategy("XAUUSD · H1 Zone → M5 CHoCH → FVG Retest (study)", shorttitle = "
      max_boxes_count = 500, max_lines_count = 500, max_labels_count = 500)
 
 grpR = "ความเสี่ยง"
+capital  = input.float(1000, "ทุน (USD) ใช้คำนวณ lot", minval = 10, group = grpR)
 riskPct  = input.float(1.0, "Risk % ต่อไม้", minval = 0.1, maxval = 5, step = 0.1, group = grpR)
 rr       = input.float(2.0, "TP = RR × ระยะ SL", minval = 0.5, step = 0.1, group = grpR)
 dailyCap = input.float(3.0, "เพดานขาดทุนต่อวัน (% equity ต้นวัน)", minval = 0.5, step = 0.5, group = grpR)
@@ -156,8 +157,8 @@ cleanup(array<Zone> zs, bool isDem, bool h1Closed, float h1c, int h1n) =>
             Zone z = zs.get(i)
             bool broken = h1Closed and not na(h1c) and (isDem ? h1c < z.bot : h1c > z.top)
             if broken or h1n - z.born > maxAgeH1
-                retire(z)
                 zs.remove(i)
+                retire(z)
             else
                 box.set_right(z.bx, time)
 
@@ -272,24 +273,29 @@ if signal and barstate.isconfirmed
     float risk = math.abs(entry - sl)
     float tp = entry + dir * rr * risk
     float lossPerLot = (risk + spread) * contract + commLot
-    float lot = math.min(math.floor(strategy.equity * riskPct / 100 / lossPerLot / lotStep + 1e-9) * lotStep, maxLot)
+    float lot = math.min(math.floor((capital + strategy.netprofit) * riskPct / 100 / lossPerLot / lotStep + 1e-9) * lotStep, maxLot)
     string id = dir == 1 ? "BUY" : "SELL"
-    if not canTrade or lot < minLot
-        label.new(bar_index, dir == 1 ? low : high, id + " ข้าม: " + (canTrade ? "lot < ขั้นต่ำ" : "ติดเพดานวัน/มีไม้ค้าง"),
-             style = dir == 1 ? label.style_label_up : label.style_label_down, color = color.gray, textcolor = color.white, size = size.small)
-    else
+    bool skip = not canTrade or lot < minLot
+    if not skip
         strategy.entry(id, dir == 1 ? strategy.long : strategy.short, qty = lot * contract / syminfo.pointvalue)
         strategy.exit(id + " exit", id, stop = sl, limit = tp)
-        string why = id + " · lot " + str.tostring(lot, "#.##") +
-             "\nH4 " + (dir == 1 ? "ขาขึ้น" : "ขาลง") + " · " + (dir == 1 ? "Demand" : "Supply") + " H1 " + fmt(zn.bot) + "–" + fmt(zn.top) +
-             "\nCHoCH " + fmt(chochLvl) + " → retest FVG " + fmt(fvgBot) + "–" + fmt(fvgTop) +
-             "\nEntry≈" + fmt(entry) + " SL " + fmt(sl) + " TP " + fmt(tp) + " (RR " + str.tostring(rr) + ")"
-        label.new(bar_index, dir == 1 ? low : high, why, style = dir == 1 ? label.style_label_up : label.style_label_down,
-             color = dir == 1 ? color.teal : color.red, textcolor = color.white, size = size.small, textalign = text.align_left)
-        line.new(bar_index, entry, bar_index + 24, entry, color = color.blue, width = 2)
-        line.new(bar_index, sl, bar_index + 24, sl, color = color.red, style = line.style_dashed)
-        line.new(bar_index, tp, bar_index + 24, tp, color = color.green, style = line.style_dashed)
-        alert(syminfo.ticker + " " + why, alert.freq_once_per_bar_close)
+    string why = id + (skip ? " (ไม่เข้า backtest: " + (canTrade ? "lot < ขั้นต่ำ" : "ติดเพดานวัน/มีไม้ค้าง") + ")" : " · lot " + str.tostring(lot, "#.##")) +
+         "\nH4 " + (dir == 1 ? "ขาขึ้น" : "ขาลง") + " · " + (dir == 1 ? "Demand" : "Supply") + " H1 " + fmt(zn.bot) + "–" + fmt(zn.top) +
+         "\nCHoCH " + fmt(chochLvl) + " → retest FVG " + fmt(fvgBot) + "–" + fmt(fvgTop) +
+         "\nEntry≈" + fmt(entry) + " SL " + fmt(sl) + " TP " + fmt(tp) + " (RR " + str.tostring(rr) + ")" +
+         (skip ? "" : "\nเสี่ยง ≈$" + str.tostring(lot * lossPerLot, "#.##") + " · เป้า ≈$" + str.tostring(lot * (rr * risk - spread) * contract - lot * commLot, "#.##"))
+    label.new(bar_index, dir == 1 ? low : high, why, style = dir == 1 ? label.style_label_up : label.style_label_down,
+         color = dir == 1 ? color.teal : color.red, textcolor = color.white, size = size.small, textalign = text.align_left)
+    line.new(bar_index, entry, bar_index + 24, entry, color = color.blue, width = 2)
+    line.new(bar_index, sl, bar_index + 24, sl, color = color.red, style = line.style_dashed)
+    line.new(bar_index, tp, bar_index + 24, tp, color = color.green, style = line.style_dashed)
+    alert(syminfo.ticker + " " + why, alert.freq_once_per_bar_close)
+
+if strategy.closedtrades > strategy.closedtrades[1]
+    float pnl = strategy.closedtrades.profit(strategy.closedtrades - 1)
+    label.new(bar_index, pnl >= 0 ? high : low, (pnl >= 0 ? "ปิดกำไร TP +" : "โดน SL ") + str.tostring(pnl, "#.##") + "$",
+         style = pnl >= 0 ? label.style_label_down : label.style_label_up, color = pnl >= 0 ? color.green : color.maroon,
+         textcolor = color.white, size = size.small)
 
 // ---------- สถิติ ----------
 var table tb = table.new(position.top_right, 2, 10, bgcolor = color.new(color.black, 20), border_width = 1)
