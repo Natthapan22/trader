@@ -145,7 +145,7 @@ addZone(array<Zone> zs, float top, float bot, int t, bool isDem, int born) =>
     color c = isDem ? color.teal : color.red
     box b = box.new(t, top, time, bot, xloc = xloc.bar_time, bgcolor = color.new(c, 82), border_color = color.new(c, 40),
          text = isDem ? "Demand H1" : "Supply H1", text_size = size.tiny, text_color = color.gray,
-         text_halign = text.align.left, text_valign = text.align.top)
+         text_halign = text.align_left, text_valign = text.align_top)
     zs.unshift(Zone.new(top, bot, born, b))
     if zs.size() > maxZones
         retire(zs.pop())
@@ -285,7 +285,7 @@ if signal and barstate.isconfirmed
              "\nCHoCH " + fmt(chochLvl) + " → retest FVG " + fmt(fvgBot) + "–" + fmt(fvgTop) +
              "\nEntry≈" + fmt(entry) + " SL " + fmt(sl) + " TP " + fmt(tp) + " (RR " + str.tostring(rr) + ")"
         label.new(bar_index, dir == 1 ? low : high, why, style = dir == 1 ? label.style_label_up : label.style_label_down,
-             color = dir == 1 ? color.teal : color.red, textcolor = color.white, size = size.small, textalign = text.align.left)
+             color = dir == 1 ? color.teal : color.red, textcolor = color.white, size = size.small, textalign = text.align_left)
         line.new(bar_index, entry, bar_index + 24, entry, color = color.blue, width = 2)
         line.new(bar_index, sl, bar_index + 24, sl, color = color.red, style = line.style_dashed)
         line.new(bar_index, tp, bar_index + 24, tp, color = color.green, style = line.style_dashed)
@@ -294,8 +294,8 @@ if signal and barstate.isconfirmed
 // ---------- สถิติ ----------
 var table tb = table.new(position.top_right, 2, 10, bgcolor = color.new(color.black, 20), border_width = 1)
 row(table t, int r, string k, string v, color c) =>
-    t.cell(0, r, k, text_color = color.white, text_size = size.small, text_halign = text.align.left)
-    t.cell(1, r, v, text_color = c, text_size = size.small, text_halign = text.align.right)
+    t.cell(0, r, k, text_color = color.white, text_size = size.small, text_halign = text.align_left)
+    t.cell(1, r, v, text_color = c, text_size = size.small, text_halign = text.align_right)
 
 if showStats and barstate.islast
     int w = strategy.wintrades
