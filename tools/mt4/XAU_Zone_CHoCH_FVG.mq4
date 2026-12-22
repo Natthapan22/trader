@@ -34,6 +34,7 @@ input int    InpRetestWait  = 24;    // Max M5 bars CHoCH -> FVG retest
 input int    InpMaxBars     = 20000; // M5 bars to simulate
 input bool   InpAlertPopup  = true;  // Popup alert on new signal
 input bool   InpAlertPush   = false; // Push notification on new signal
+input bool   InpShowZones   = false; // Draw Demand/Supply zones
 
 #define PFX "XZC_"
 #define MAXZ 10
@@ -120,6 +121,7 @@ string NewName(string kind) { return PFX + kind + IntegerToString(g_obj++); }
 
 string DrawRect(datetime t1, double p1, datetime t2, double p2, color c)
   {
+   if(!InpShowZones) return "";
    string n = NewName("z");
    ObjectCreate(0, n, OBJ_RECTANGLE, 0, t1, p1, t2, p2);
    ObjectSetInteger(0, n, OBJPROP_COLOR, c);

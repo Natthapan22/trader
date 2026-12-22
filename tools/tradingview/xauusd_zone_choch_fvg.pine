@@ -37,6 +37,7 @@ pivM5      = input.int(3, "Swing TF กราฟ: pivot ซ้าย/ขวา",
 chochWait  = input.int(36, "รอ CHoCH หลังแตะโซน (แท่ง TF กราฟ)", minval = 1, group = grpS)
 retestWait = input.int(24, "รอ retest FVG หลัง CHoCH (แท่ง TF กราฟ)", minval = 1, group = grpS)
 showStats  = input.bool(true, "แสดงตารางสถิติ")
+showZones  = input.bool(false, "แสดงโซน Demand/Supply")
 
 // TF โซน / เทรนด์ เลือกอัตโนมัติตาม TF กราฟ: M1 → M15/H1 · M5 → H1/H4 · M15–M30 → H4/D · H1–H4 → D/W · D → W/M
 int    chartSec = timeframe.in_seconds()
@@ -144,13 +145,13 @@ var array<Zone> supZones = array.new<Zone>()
 
 retire(Zone z) =>
     box.set_right(z.bx, time)
-    box.set_bgcolor(z.bx, color.new(color.gray, 88))
-    box.set_border_color(z.bx, color.new(color.gray, 60))
+    box.set_bgcolor(z.bx, color.new(color.gray, showZones ? 88 : 100))
+    box.set_border_color(z.bx, color.new(color.gray, showZones ? 60 : 100))
 
 addZone(array<Zone> zs, float top, float bot, int t, bool isDem, int born) =>
     color c = isDem ? color.teal : color.red
-    box b = box.new(t, top, time, bot, xloc = xloc.bar_time, bgcolor = color.new(c, 82), border_color = color.new(c, 40),
-         text = (isDem ? "Demand " : "Supply ") + tfName(zoneTF), text_size = size.tiny, text_color = color.gray,
+    box b = box.new(t, top, time, bot, xloc = xloc.bar_time, bgcolor = color.new(c, showZones ? 82 : 100), border_color = color.new(c, showZones ? 40 : 100),
+         text = showZones ? (isDem ? "Demand " : "Supply ") + tfName(zoneTF) : "", text_size = size.tiny, text_color = color.gray,
          text_halign = text.align_left, text_valign = text.align_top)
     zs.unshift(Zone.new(top, bot, born, b))
     if zs.size() > maxZones
