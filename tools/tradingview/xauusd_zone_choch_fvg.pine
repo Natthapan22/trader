@@ -280,9 +280,9 @@ if signal and barstate.isconfirmed
     float lossPerLot = (risk + spread) * contract + commLot
     float lot = math.min(math.floor((capital + strategy.netprofit) * riskPct / 100 / lossPerLot / lotStep + 1e-9) * lotStep, maxLot)
     string id = dir == 1 ? "BUY" : "SELL"
-    bool skip = not canTrade or lot < minLot
+    bool skip = not canTrade
     if not skip
-        strategy.entry(id, dir == 1 ? strategy.long : strategy.short, qty = lot * contract / syminfo.pointvalue)
+        strategy.entry(id, dir == 1 ? strategy.long : strategy.short, qty = math.max(lot, minLot) * contract / syminfo.pointvalue)
         strategy.exit(id + " exit", id, stop = sl, limit = tp)
     float showLot = math.max(lot, minLot)
     string why = id + " · lot " + str.tostring(showLot, "#.##") +

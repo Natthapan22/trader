@@ -463,11 +463,11 @@ bool ProcessBar(int i, const datetime &time[], const double &open[], const doubl
       double lossPerLot = (risk + InpSpread) * g_contract + InpCommLot;
       double lot = MathMin(MathFloor(g_eq * g_risk / 100.0 / lossPerLot / g_step + 1e-9) * g_step, InpMaxLot);
       string id = buy ? "BUY" : "SELL";
-      bool skip = !canTrade || lot < g_min - 1e-9;
+      bool skip = !canTrade;
       double showLot = MathMax(lot, g_min);
       if(!skip)
         {
-         g_pend = true; g_pendDir = g_dir; g_pendSL = sl; g_pendTP = tp; g_pendLot = lot;
+         g_pend = true; g_pendDir = g_dir; g_pendSL = sl; g_pendTP = tp; g_pendLot = showLot;
         }
       string why = StringFormat("%s %s %s | %s %s | %s " + TfName(g_zTF) + " %s-%s | CHoCH %s | FVG retest %s-%s | entry~%s SL %s TP %s RR %.1f | ",
                                 id, _Symbol, TfName((ENUM_TIMEFRAMES)Period()), TfName(g_tTF), buy ? "up" : "down", buy ? "Demand" : "Supply", Fmt(g_zn.bot), Fmt(g_zn.top),
