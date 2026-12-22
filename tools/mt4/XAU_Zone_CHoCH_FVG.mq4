@@ -316,7 +316,7 @@ void CloseSim(double px, datetime t)
    double dd = g_peak - g_eq;
    if(dd > g_maxDD) g_maxDD = dd;
    if(g_peak > 0 && dd / g_peak * 100.0 > g_maxDDPct) g_maxDDPct = dd / g_peak * 100.0;
-   DrawText(t, px, (pnl >= 0 ? "+" : "") + DoubleToString(pnl, 2), pnl >= 0 ? clrLimeGreen : clrTomato, g_posDir == -1, "");
+   DrawText(t, px, (pnl >= 0 ? "TP +" : "SL ") + DoubleToString(pnl, 2) + "$", pnl >= 0 ? clrLimeGreen : clrTomato, g_posDir == -1, "");
    g_inPos = false;
   }
 
@@ -456,25 +456,27 @@ bool ProcessBar(int i, const datetime &time[], const double &open[], const doubl
       double lossPerLot = (risk + InpSpread) * g_contract + InpCommLot;
       double lot = MathMin(MathFloor(g_eq * g_risk / 100.0 / lossPerLot / g_step + 1e-9) * g_step, InpMaxLot);
       string id = buy ? "BUY" : "SELL";
-      if(!canTrade || lot < g_min - 1e-9)
-         DrawText(t, buy ? low[i] : high[i], id + " skipped: " + (canTrade ? "lot < min" : "daily cap / open trade"), clrGray, buy, "");
-      else
+      bool skip = !canTrade || lot < g_min - 1e-9;
+      if(!skip)
         {
          g_pend = true; g_pendDir = g_dir; g_pendSL = sl; g_pendTP = tp; g_pendLot = lot;
-         string why = StringFormat("%s %s M5 | H4 %s | %s H1 %s-%s | CHoCH %s | FVG retest %s-%s | entry~%s SL %s TP %s RR %.1f | lot %.2f",
-                                   id, _Symbol, buy ? "up" : "down", buy ? "Demand" : "Supply", Fmt(g_zn.bot), Fmt(g_zn.top),
-                                   Fmt(g_chochLvl), Fmt(g_fvgBot), Fmt(g_fvgTop), Fmt(entry), Fmt(sl), Fmt(tp), InpRR, lot);
-         datetime t2 = t + 24 * PeriodSeconds(PERIOD_M5);
-         DrawArrow(t, entry, buy);
-         DrawText(t, buy ? low[i] : high[i], StringFormat("%s %.2f SL %s TP %s", id, lot, Fmt(sl), Fmt(tp)), buy ? clrDeepSkyBlue : clrTomato, buy, why);
-         DrawLine(t, t2, entry, clrDodgerBlue, STYLE_SOLID);
-         DrawLine(t, t2, sl, clrRed, STYLE_DASH);
-         DrawLine(t, t2, tp, clrLimeGreen, STYLE_DASH);
-         if(live)
-           {
-            if(InpAlertPopup) Alert(why);
-            if(InpAlertPush)  SendNotification(StringSubstr(why, 0, 255));
-           }
+        }
+      string why = StringFormat("%s %s M5 | H4 %s | %s H1 %s-%s | CHoCH %s | FVG retest %s-%s | entry~%s SL %s TP %s RR %.1f | ",
+                                id, _Symbol, buy ? "up" : "down", buy ? "Demand" : "Supply", Fmt(g_zn.bot), Fmt(g_zn.top),
+                                Fmt(g_chochLvl), Fmt(g_fvgBot), Fmt(g_fvgTop), Fmt(entry), Fmt(sl), Fmt(tp), InpRR) +
+                   (skip ? "not simulated: " + (canTrade ? "lot < min" : "daily cap / open trade")
+                         : StringFormat("lot %.2f risk ~$%.2f target ~$%.2f", lot, lot * lossPerLot, lot * ((InpRR * risk - InpSpread) * g_contract - InpCommLot)));
+      datetime t2 = t + 24 * PeriodSeconds(PERIOD_M5);
+      DrawArrow(t, entry, buy);
+      DrawText(t, buy ? low[i] : high[i], skip ? StringFormat("%s (skip) SL %s TP %s", id, Fmt(sl), Fmt(tp))
+                                               : StringFormat("%s %.2f SL %s TP %s", id, lot, Fmt(sl), Fmt(tp)), buy ? clrDeepSkyBlue : clrTomato, buy, why);
+      DrawLine(t, t2, entry, clrDodgerBlue, STYLE_SOLID);
+      DrawLine(t, t2, sl, clrRed, STYLE_DASH);
+      DrawLine(t, t2, tp, clrLimeGreen, STYLE_DASH);
+      if(live)
+        {
+         if(InpAlertPopup) Alert(why);
+         if(InpAlertPush)  SendNotification(StringSubstr(why, 0, 255));
         }
      }
    return true;

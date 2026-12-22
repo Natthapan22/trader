@@ -55,7 +55,7 @@
 **4. SL / TP / Lot**
 - SL = ขอบล่างโซน − (spread + 0.10 USD) · SELL: ขอบบนโซน + (spread + 0.10)
 - TP = ราคาเข้า ± RR × ระยะ SL (RR เริ่มต้น 2)
-- Lot = ทุน × Risk% ÷ ((ระยะ SL + spread) × contract size + ค่าคอมต่อ lot) ปัดลงตาม lot step · ถ้าต่ำกว่า lot ขั้นต่ำ **ข้ามสัญญาณ** (ไม่ปัดขึ้น) · Risk สูงสุด 5%
+- Lot = ทุน × Risk% ÷ ((ระยะ SL + spread) × contract size + ค่าคอมต่อ lot) ปัดลงตาม lot step · ถ้าต่ำกว่า lot ขั้นต่ำ ยังโชว์ BUY/SELL + Entry/SL/TP บนกราฟ แต่ **ไม่นับใน backtest** (ไม่ปัดขึ้น) · ปิดไม้โชว์ป้าย TP +$ / SL -$ · Risk สูงสุด 5%
 - ถือได้ทีละไม้ ไม่มีเพิ่มไม้ ไม่มี martingale ไม่มีถัวเฉลี่ย lot มาจาก Risk% อย่างเดียว
 
 **5. เพดานขาดทุนต่อวัน**
