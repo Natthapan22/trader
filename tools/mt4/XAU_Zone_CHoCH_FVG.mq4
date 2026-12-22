@@ -475,7 +475,7 @@ bool ProcessBar(int i, const datetime &time[], const double &open[], const doubl
                    StringFormat("lot %.2f risk ~$%.2f target ~$%.2f", showLot, showLot * lossPerLot, showLot * ((InpRR * risk - InpSpread) * g_contract - InpCommLot));
       datetime t2 = t + 24 * PeriodSeconds();
       DrawArrow(t, entry, buy);
-      DrawText(t, buy ? low[i] : high[i], StringFormat("%s %.2f SL %s TP %s", id, showLot, Fmt(sl), Fmt(tp)), buy ? clrDeepSkyBlue : clrTomato, buy, why);
+      DrawText(t, buy ? low[i] : high[i], id, buy ? clrDeepSkyBlue : clrTomato, buy, why);
       DrawLine(t, t2, entry, clrDodgerBlue, STYLE_SOLID);
       DrawLine(t, t2, sl, clrRed, STYLE_DASH);
       DrawLine(t, t2, tp, clrLimeGreen, STYLE_DASH);

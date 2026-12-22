@@ -290,8 +290,8 @@ if signal and barstate.isconfirmed
          "\nCHoCH " + fmt(chochLvl) + " → retest FVG " + fmt(fvgBot) + "–" + fmt(fvgTop) +
          "\nEntry≈" + fmt(entry) + " SL " + fmt(sl) + " TP " + fmt(tp) + " (RR " + str.tostring(rr) + ")" +
          "\nเสี่ยง ≈$" + str.tostring(showLot * lossPerLot, "#.##") + " · เป้า ≈$" + str.tostring(showLot * ((rr * risk - spread) * contract - commLot), "#.##")
-    label.new(bar_index, dir == 1 ? low : high, why, style = dir == 1 ? label.style_label_up : label.style_label_down,
-         color = dir == 1 ? color.teal : color.red, textcolor = color.white, size = size.small, textalign = text.align_left)
+    label.new(bar_index, dir == 1 ? low : high, id, style = dir == 1 ? label.style_label_up : label.style_label_down,
+         color = dir == 1 ? color.teal : color.red, textcolor = color.white, size = size.small, tooltip = why)
     line.new(bar_index, entry, bar_index + 24, entry, color = color.blue, width = 2)
     line.new(bar_index, sl, bar_index + 24, sl, color = color.red, style = line.style_dashed)
     line.new(bar_index, tp, bar_index + 24, tp, color = color.green, style = line.style_dashed)
