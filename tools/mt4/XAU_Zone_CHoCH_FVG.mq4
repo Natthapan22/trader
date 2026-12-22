@@ -1,6 +1,6 @@
 //+------------------------------------------------------------------+
 //| XAU_Zone_CHoCH_FVG.mq4                                           |
-//| Study indicator: H1 Supply/Demand -> M5 CHoCH -> FVG retest      |
+//| Study indicator: HTF Supply/Demand -> CHoCH -> FVG retest (auto TF)|
 //| Signals and simulated statistics only. This file contains NO     |
 //| trading functions (no OrderSend / CTrade / position changes).    |
 //| Not proven profitable.                                           |
@@ -50,6 +50,7 @@ Zone     g_dem[MAXZ], g_sup[MAXZ], g_zn;
 int      g_nDem, g_nSup, g_maxZones, g_obj, g_next;
 double   g_contract, g_step, g_min, g_risk;
 datetime g_curT;
+ENUM_TIMEFRAMES g_zTF, g_tTF;
 // H1
 datetime g_h1Last;
 int      g_h1Count, g_atrN, g_nU, g_nD;
@@ -70,8 +71,14 @@ double   g_eq, g_net, g_gp, g_gl, g_peak, g_maxDD, g_maxDDPct, g_dayEq, g_dayNet
 datetime g_simFrom;
 
 //+------------------------------------------------------------------+
+string TfName(ENUM_TIMEFRAMES tf) { return StringSubstr(EnumToString(tf), 7); }
+
 int OnInit()
   {
+   // zone / trend TF follow chart TF: M1 -> M15/H1, M5 -> H1/H4, M15-M30 -> H4/D1, H1-H4 -> D1/W1, D1 -> W1/MN1
+   int cs = PeriodSeconds();
+   g_zTF = cs <= 60 ? PERIOD_M15 : cs <= 300 ? PERIOD_H1 : cs <= 1800 ? PERIOD_H4 : cs <= 14400 ? PERIOD_D1 : cs <= 86400 ? PERIOD_W1 : PERIOD_MN1;
+   g_tTF = cs <= 60 ? PERIOD_H1  : cs <= 300 ? PERIOD_H4 : cs <= 1800 ? PERIOD_D1 : cs <= 14400 ? PERIOD_W1 : PERIOD_MN1;
    g_maxZones = MathMax(1, MathMin(MAXZ, InpMaxZones));
    g_risk     = MathMax(0.0, MathMin(5.0, InpRiskPct));
    return(INIT_SUCCEEDED);
@@ -198,8 +205,8 @@ void CleanZones(Zone &zs[], int &n, bool isDem, bool h1Closed, double h1c)
 //+------------------------------------------------------------------+
 void ProcessH1(int k, bool allowAdd)
   {
-   double o = iOpen(_Symbol, PERIOD_H1, k), h = iHigh(_Symbol, PERIOD_H1, k);
-   double l = iLow(_Symbol, PERIOD_H1, k),  c = iClose(_Symbol, PERIOD_H1, k);
+   double o = iOpen(_Symbol, g_zTF, k), h = iHigh(_Symbol, g_zTF, k);
+   double l = iLow(_Symbol, g_zTF, k),  c = iClose(_Symbol, g_zTF, k);
    double tr = g_prevC > 0 ? MathMax(h - l, MathMax(MathAbs(h - g_prevC), MathAbs(l - g_prevC))) : h - l;
    g_prevC = c;
    if(g_atrN < 14)
@@ -225,32 +232,32 @@ void ProcessH1(int k, bool allowAdd)
      {
       g_doneU = true;
       int b = k + g_nU;
-      if(allowAdd) AddZone(g_dem, g_nDem, iHigh(_Symbol, PERIOD_H1, b), iLow(_Symbol, PERIOD_H1, b), iTime(_Symbol, PERIOD_H1, b), true);
+      if(allowAdd) AddZone(g_dem, g_nDem, iHigh(_Symbol, g_zTF, b), iLow(_Symbol, g_zTF, b), iTime(_Symbol, g_zTF, b), true);
      }
    if(bear && atrOk && g_nD >= InpMinImp && g_sD >= InpAtrMult * g_atr && !g_doneD)
      {
       g_doneD = true;
       int b = k + g_nD;
-      if(allowAdd) AddZone(g_sup, g_nSup, iHigh(_Symbol, PERIOD_H1, b), iLow(_Symbol, PERIOD_H1, b), iTime(_Symbol, PERIOD_H1, b), false);
+      if(allowAdd) AddZone(g_sup, g_nSup, iHigh(_Symbol, g_zTF, b), iLow(_Symbol, g_zTF, b), iTime(_Symbol, g_zTF, b), false);
      }
    if(allowAdd)
      {
       CleanZones(g_dem, g_nDem, true, true, c);
       CleanZones(g_sup, g_nSup, false, true, c);
      }
-   g_h1Last = iTime(_Symbol, PERIOD_H1, k);
+   g_h1Last = iTime(_Symbol, g_zTF, k);
   }
 
 // Process every H1 bar that closed before the H1 bar containing t (same as Pine x[1] + lookahead_on)
 bool SyncH1(datetime t)
   {
-   int s = iBarShift(_Symbol, PERIOD_H1, t, false);
-   int bars = iBars(_Symbol, PERIOD_H1);
+   int s = iBarShift(_Symbol, g_zTF, t, false);
+   int bars = iBars(_Symbol, g_zTF);
    if(s < 0 || bars < 50) return false;
    s++;
    if(s >= bars) return true;
    bool first = g_h1Last == 0;
-   int k = first ? MathMin(bars - 2, s + 300) : iBarShift(_Symbol, PERIOD_H1, g_h1Last, false) - 1;
+   int k = first ? MathMin(bars - 2, s + 300) : iBarShift(_Symbol, g_zTF, g_h1Last, false) - 1;
    for(; k >= s; k--) ProcessH1(k, !first);
    return true;
   }
@@ -260,11 +267,11 @@ bool SyncH1(datetime t)
 //+------------------------------------------------------------------+
 bool IsPivH4(int p, int L, bool high)
   {
-   double v = high ? iHigh(_Symbol, PERIOD_H4, p) : iLow(_Symbol, PERIOD_H4, p);
+   double v = high ? iHigh(_Symbol, g_tTF, p) : iLow(_Symbol, g_tTF, p);
    for(int j = 1; j <= L; j++)
      {
-      double a = high ? iHigh(_Symbol, PERIOD_H4, p + j) : iLow(_Symbol, PERIOD_H4, p + j);
-      double b = high ? iHigh(_Symbol, PERIOD_H4, p - j) : iLow(_Symbol, PERIOD_H4, p - j);
+      double a = high ? iHigh(_Symbol, g_tTF, p + j) : iLow(_Symbol, g_tTF, p + j);
+      double b = high ? iHigh(_Symbol, g_tTF, p - j) : iLow(_Symbol, g_tTF, p - j);
       if(high  && (a >= v || b >= v)) return false;
       if(!high && (a <= v || b <= v)) return false;
      }
@@ -276,23 +283,23 @@ void ProcessH4(int k, int bars)
    int L = InpPivH4, p = k + L;
    if(p + L <= bars - 1)
      {
-      if(IsPivH4(p, L, true))  g_sh4 = iHigh(_Symbol, PERIOD_H4, p);
-      if(IsPivH4(p, L, false)) g_sl4 = iLow(_Symbol, PERIOD_H4, p);
+      if(IsPivH4(p, L, true))  g_sh4 = iHigh(_Symbol, g_tTF, p);
+      if(IsPivH4(p, L, false)) g_sl4 = iLow(_Symbol, g_tTF, p);
      }
-   double c = iClose(_Symbol, PERIOD_H4, k);
+   double c = iClose(_Symbol, g_tTF, k);
    if(g_sh4 > 0 && c > g_sh4)      g_trend = 1;
    else if(g_sl4 > 0 && c < g_sl4) g_trend = -1;
-   g_h4Last = iTime(_Symbol, PERIOD_H4, k);
+   g_h4Last = iTime(_Symbol, g_tTF, k);
   }
 
 bool SyncH4(datetime t)
   {
-   int s = iBarShift(_Symbol, PERIOD_H4, t, false);
-   int bars = iBars(_Symbol, PERIOD_H4);
+   int s = iBarShift(_Symbol, g_tTF, t, false);
+   int bars = iBars(_Symbol, g_tTF);
    if(s < 0 || bars < 2 * InpPivH4 + 10) return false;
    s++;
    if(s >= bars) return true;
-   int k = g_h4Last == 0 ? MathMin(bars - 1 - 2 * InpPivH4, s + 300) : iBarShift(_Symbol, PERIOD_H4, g_h4Last, false) - 1;
+   int k = g_h4Last == 0 ? MathMin(bars - 1 - 2 * InpPivH4, s + 300) : iBarShift(_Symbol, g_tTF, g_h4Last, false) - 1;
    for(; k >= s; k--) ProcessH4(k, bars);
    return true;
   }
@@ -461,12 +468,12 @@ bool ProcessBar(int i, const datetime &time[], const double &open[], const doubl
         {
          g_pend = true; g_pendDir = g_dir; g_pendSL = sl; g_pendTP = tp; g_pendLot = lot;
         }
-      string why = StringFormat("%s %s M5 | H4 %s | %s H1 %s-%s | CHoCH %s | FVG retest %s-%s | entry~%s SL %s TP %s RR %.1f | ",
-                                id, _Symbol, buy ? "up" : "down", buy ? "Demand" : "Supply", Fmt(g_zn.bot), Fmt(g_zn.top),
+      string why = StringFormat("%s %s %s | %s %s | %s " + TfName(g_zTF) + " %s-%s | CHoCH %s | FVG retest %s-%s | entry~%s SL %s TP %s RR %.1f | ",
+                                id, _Symbol, TfName((ENUM_TIMEFRAMES)Period()), TfName(g_tTF), buy ? "up" : "down", buy ? "Demand" : "Supply", Fmt(g_zn.bot), Fmt(g_zn.top),
                                 Fmt(g_chochLvl), Fmt(g_fvgBot), Fmt(g_fvgTop), Fmt(entry), Fmt(sl), Fmt(tp), InpRR) +
                    (skip ? "not simulated: " + (canTrade ? "lot < min" : "daily cap / open trade")
                          : StringFormat("lot %.2f risk ~$%.2f target ~$%.2f", lot, lot * lossPerLot, lot * ((InpRR * risk - InpSpread) * g_contract - InpCommLot)));
-      datetime t2 = t + 24 * PeriodSeconds(PERIOD_M5);
+      datetime t2 = t + 24 * PeriodSeconds();
       DrawArrow(t, entry, buy);
       DrawText(t, buy ? low[i] : high[i], skip ? StringFormat("%s (skip) SL %s TP %s", id, Fmt(sl), Fmt(tp))
                                                : StringFormat("%s %.2f SL %s TP %s", id, lot, Fmt(sl), Fmt(tp)), buy ? clrDeepSkyBlue : clrTomato, buy, why);
@@ -487,8 +494,8 @@ void ShowStats()
   {
    int n = g_wins + g_losses;
    string s = "XAU Zone -> CHoCH -> FVG  (study: signals + simulation, no trading)\n";
-   s += StringFormat("H4 trend: %s | setup: %s\n", g_trend == 1 ? "up" : g_trend == -1 ? "down" : "unclear",
-                     g_st == 0 ? "idle" : g_st == 1 ? "touched zone, wait CHoCH" : "wait FVG retest");
+   s += StringFormat("%s trend: %s | zones %s | setup: %s\n", TfName(g_tTF), g_trend == 1 ? "up" : g_trend == -1 ? "down" : "unclear",
+                     TfName(g_zTF), g_st == 0 ? "idle" : g_st == 1 ? "touched zone, wait CHoCH" : "wait FVG retest");
    s += StringFormat("Simulated from %s | capital %.2f -> equity %.2f\n", TimeToString(g_simFrom, TIME_DATE), InpCapital, g_eq);
    s += StringFormat("Trades %d | Win rate %s | Profit factor %s\n", n,
                      n > 0 ? DoubleToString(100.0 * g_wins / n, 1) + "%" : "-",
@@ -507,11 +514,6 @@ int OnCalculate(const int rates_total, const int prev_calculated,
                 const double &low[], const double &close[], const long &tick_volume[],
                 const long &volume[], const int &spread[])
   {
-   if(Period() != PERIOD_M5)
-     {
-      Comment("XAU Zone CHoCH: use on an M5 chart only");
-      return(rates_total);
-     }
    ArraySetAsSeries(time, false);
    ArraySetAsSeries(open, false);
    ArraySetAsSeries(high, false);
